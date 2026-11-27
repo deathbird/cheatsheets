@@ -165,6 +165,16 @@ git pull --rebase <origin> <remote_ref>
 git rebase --onto devel branch1 branch2
 ```
 
+## stack PRs (chain PR branches)
+```bash
+# rebase child branch to parent branch
+git checkout child-branch-name && git rebase parent-branch-name
+git push --force-with-lease child-branch-name
+# change child PR base branch (to parent)
+gh pr edit <child-PR-number> --base parent-branch-name
+# Finally stack PRs in Github UI
+```
+
 ## merge
 ```bash
 # (checkout master and merge the desired branch to it)
