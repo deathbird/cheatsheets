@@ -98,7 +98,21 @@ JOIN pg_class c ON t.tgrelid = c.oid
 JOIN pg_proc p ON t.tgfoid = p.oid
 WHERE p.proname = 'update_statistics';
 
--- Identify long running queries
+-- how can I display the size of a table;
+-- pg_total_relation_size includes indexes and TOAST data.
+SELECT pg_size_pretty(pg_total_relation_size('schema_name.table_name'));
+
+-- To see just the table data (eg public.txstatistics_statsdiff)
+SELECT pg_size_pretty(pg_relation_size('schema_name.table_name'));
+
+-- Find all long running queries eg > 1h
+  SELECT pid, usename, age(clock_timestamp(), query_start) AS age, state, query
+  FROM pg_stat_activity
+  WHERE state = 'active'
+    AND age(clock_timestamp(), query_start) > interval '1 hour'
+  ORDER BY query_start;
+
+-- alternative to the above
 SELECT
   pid,
   now() - pg_stat_activity.query_start AS duration,
@@ -106,6 +120,12 @@ SELECT
   state
 FROM pg_stat_activity
 WHERE (now() - pg_stat_activity.query_start) > interval '10 minute';
+
+-- kill long running queries
+  SELECT pg_terminate_backend(pid)
+  FROM pg_stat_activity
+  WHERE state = 'active'
+    AND age(clock_timestamp(), query_start) > interval '1 hour';
 
 -- Kill query
 SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid = 12345;
@@ -123,6 +143,42 @@ SELECT pg_terminate_backend(pid)
 FROM pg_locks l
 JOIN pg_class c ON l.relation = c.oid
 WHERE c.relname = 'resources_translation_pt';
+
+-- blocked query alongside the query that's blocking it
+SELECT
+    blocked.pid AS blocked_pid,
+    blocked.usename AS blocked_user,
+    blocked.query AS blocked_query,
+    age(clock_timestamp(), blocked.query_start) AS blocked_duration,
+    blocking.pid AS blocking_pid,
+    blocking.usename AS blocking_user,
+    blocking.query AS blocking_query,
+    age(clock_timestamp(), blocking.query_start) AS blocking_duration
+  FROM pg_stat_activity AS blocked
+  JOIN pg_locks AS blocked_locks ON blocked.pid = blocked_locks.pid
+  JOIN pg_locks AS blocking_locks
+    ON blocked_locks.locktype = blocking_locks.locktype
+    AND blocked_locks.relation = blocking_locks.relation
+    AND blocked_locks.pid != blocking_locks.pid
+    AND NOT blocked_locks.granted
+    AND blocking_locks.granted
+  JOIN pg_stat_activity AS blocking ON blocking_locks.pid = blocking.pid
+  ORDER BY blocked_duration DESC;
+
+-- see all locks (not just contended ones):
+  SELECT
+    pl.pid,
+    pa.usename,
+    pl.locktype,
+    pl.mode,
+    pl.granted,
+    pl.relation::regclass AS table_name,
+    pa.query,
+    age(clock_timestamp(), pa.query_start) AS duration
+  FROM pg_locks pl
+  JOIN pg_stat_activity pa ON pl.pid = pa.pid
+  WHERE pa.pid != pg_backend_pid()
+  ORDER BY pa.query_start;
 
 -- Show locks with blocking relationships
 WITH lock_info AS (
